@@ -1,0 +1,33 @@
+# Local environments and Python caches
+.venv/
+venv/
+.conda/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Reproducible external sources, weights, data, and run artifacts
+assets/
+data/
+outputs/
+outputs-environment.txt
+vendor/
+*.part
+
+# Credentials and machine-specific configuration
+.env
+.env.*
+!.env.example
+.aws/
+.vscode/
+.idea/
+
+# OS/editor temporary files
+.DS_Store
+Thumbs.db
+~$*
+*.swp

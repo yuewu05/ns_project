@@ -1,0 +1,96 @@
+# 冻结 LeWM 的运动异常检测与误差读出
+
+[![Tests](https://github.com/yuewu05/ns_project/actions/workflows/tests.yml/badge.svg)](https://github.com/yuewu05/ns_project/actions/workflows/tests.yml)
+
+本项目根据 [研究提案](docs/世界模型异常检测研究提案_精简版.docx)，使用冻结的预训练 LeWM，在官方 TwoRoom 环境中比较运动异常与颜色变化对预测误差的影响。实现四条件配对刺激、误差总分与逻辑回归读出、像素差基线、轨迹分组评估及图表导出。
+
+仓库：<https://github.com/yuewu05/ns_project>。以下命令均从克隆后的仓库根目录执行；原电脑上的目录名 `project` 不影响使用。
+
+## 新成员开始
+
+需要 **Git、Python 3.10、pip**。默认使用 CPU，无需 CUDA；NVIDIA GPU 的安装方式见 [依赖说明](docs/DEPENDENCIES.md)。
+
+```bash
+git clone https://github.com/yuewu05/ns_project.git
+cd ns_project
+```
+
+Windows PowerShell：
+
+```powershell
+py -3.10 -m venv .venv
+.venv/Scripts/python.exe -m pip install --upgrade pip
+.venv/Scripts/python.exe -m pip install torch==2.3.0 torchvision==0.18.0 --index-url https://download.pytorch.org/whl/cpu
+.venv/Scripts/python.exe -m pip install -r requirements.txt
+.venv/Scripts/python.exe scripts/fetch_assets.py --sources-only
+.venv/Scripts/python.exe -m unittest discover -s tests -v
+```
+
+Linux / macOS：
+
+```bash
+python3.10 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+# Linux CPU；macOS 将此行末尾的 --index-url 及其 URL 去掉
+python -m pip install torch==2.3.0 torchvision==0.18.0 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r requirements.txt
+python scripts/fetch_assets.py --sources-only
+python -m unittest discover -s tests -v
+```
+
+`--sources-only` 只获取两个固定版本的上游源码，不下载模型和训练数据。没有权重或动作统计量时，真实模型集成测试会明确跳过；协议、配对、数据泄漏防护、统计及图表导出测试仍可执行。GitHub Actions 在 Windows 和 Linux 上执行这组开发检查，**不代表完整实验验证**。
+
+Windows 也可使用 `powershell -ExecutionPolicy Bypass -File scripts/setup.ps1 -Python python` 完成环境和源码安装；传入的 Python 须为 3.10。脚本默认安装 CPU 版 PyTorch。详细参数、GPU、网络及复用已有环境的说明见 [DEPENDENCIES.md](docs/DEPENDENCIES.md)。
+
+## 运行实验
+
+完整推理还需要官方权重和原训练数据的动作归一化统计量，由各成员在本机获取：
+
+```powershell
+.venv/Scripts/python.exe scripts/fetch_assets.py --with-training-data
+.venv/Scripts/python.exe scripts/prepare_action_stats.py
+.venv/Scripts/python.exe run.py doctor --output outputs/environment.json
+.venv/Scripts/python.exe run.py run --phase smoke --output outputs/smoke
+.venv/Scripts/python.exe run.py run --phase pilot --output outputs/pilot
+```
+
+Linux / macOS 使用 `.venv/bin/python` 替换上述 Python 路径。训练归档约 3.43 GB，内部 HDF5 约 12 GB，下载和解压前请预留磁盘空间。
+
+预实验默认 30 条独立基础轨迹。正式配置为 300 条基础轨迹、1200 个四条件片段，按基础轨迹划分 60%／20%／20%。正式实验需先完成预实验并固定方案；命令、指标定义与解释边界见 [实验说明](docs/EXPERIMENT.md)。
+
+**当前验证边界**：原开发机已检查官方环境、权重加载及模型前向接口，并生成 10 条 smoke、30 条 pilot 基础轨迹。完整动作统计量尚未取得，真实模型的端到端检测评估尚未运行，不能据此报告正式检测结果。历史记录见 [实现与验证记录](docs/IMPLEMENTATION_STATUS.md)；其中 `outputs/` 文件只保存在原开发机，克隆仓库不会包含这些产物。
+
+## GitHub 协作
+
+在功能分支中修改，经 Pull Request 合入 `main`：
+
+```bash
+git switch main
+git pull --ff-only
+git switch -c feat/your-change
+# 编辑代码或配置并运行测试
+git add README.md wm_surprise configs tests
+git diff --cached
+git commit -m "Describe the change"
+git push -u origin feat/your-change
+```
+
+随后在 GitHub 创建 Pull Request，说明变更、测试结果和实验影响。完整流程与结果共享约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+| 内容 | Git 管理方式 |
+|---|---|
+| `wm_surprise/`、`scripts/`、`tests/`、`run.py` | 提交代码与检查 |
+| `configs/`、`requirements.txt`、`docs/` | 提交可复现参数、依赖清单及说明 |
+| `.github/` | 提交自动测试与 PR 模板 |
+| `.venv/`、`vendor/` | 本机生成；上游源码由脚本按固定 commit 获取 |
+| `assets/`、`data/`、`outputs/` | 本机权重、数据、特征及运行输出；默认忽略 |
+
+分享实验时，在 PR 中记录代码 commit、配置、种子、环境版本和结果链接；需要长期保留的小型结果摘要可放入 `docs/results/`。模型和完整数据使用团队共享存储，不放入普通 Git 提交。
+
+## 文档
+
+- [依赖、CPU/GPU 安装与数据准备](docs/DEPENDENCIES.md)
+- [实验运行、分析方法与上游引用](docs/EXPERIMENT.md)
+- [协作与提交约定](CONTRIBUTING.md)
+- [原开发机的实现与验证记录](docs/IMPLEMENTATION_STATUS.md)

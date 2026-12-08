@@ -1,0 +1,6 @@
+{
+  "trajectories": 10,
+  "bootstrap_samples": 100,
+  "pca_components": [null, 8],
+  "logistic_c": [0.1, 1.0]
+}

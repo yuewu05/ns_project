@@ -1,0 +1,17 @@
+{
+  "trajectories": 300,
+  "frames": 6,
+  "frame_skip": 5,
+  "history": 3,
+  "event_frame": 3,
+  "jump_pixels": 64.0,
+  "color_permutation": [1, 2, 0],
+  "seed": 20261207,
+  "train_fraction": 0.6,
+  "validation_fraction": 0.2,
+  "target_fpr": 0.1,
+  "logistic_c": [0.01, 0.1, 1.0, 10.0],
+  "pca_components": [null, 16, 32],
+  "bootstrap_samples": 2000,
+  "example_units": 8
+}
