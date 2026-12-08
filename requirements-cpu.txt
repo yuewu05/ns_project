@@ -1,0 +1,5 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+-r requirements.txt
+# Explicit build tags also replace a different backend already installed in this venv.
+torch==2.3.0+cpu
+torchvision==0.18.0+cpu

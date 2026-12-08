@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import importlib.metadata
 import json
-import os
 from pathlib import Path
 import platform
 import sys
@@ -12,11 +11,30 @@ import numpy as np
 import torch
 
 from .common import ROOT, Protocol, file_hash, read_json, write_json
+from .runtime import RuntimeConfig, configure_runtime, inference_metadata, resolve_device
 
 
-def doctor(output=None):
+def doctor(output=None, device="cpu"):
     info = {"python": sys.version, "executable": sys.executable, "platform": platform.platform(),
-            "torch": torch.__version__, "cuda_available": torch.cuda.is_available(), "checks": {}, "packages": {}}
+            "torch": str(torch.__version__), "cuda_available": torch.cuda.is_available(),
+            "cuda_runtime": torch.version.cuda, "requested_device": device, "gpus": [], "checks": {}, "packages": {}}
+    device_ready = False
+    try:
+        if info["cuda_available"]:
+            for index in range(torch.cuda.device_count()):
+                props = torch.cuda.get_device_properties(index)
+                info["gpus"].append({"index": index, "name": props.name, "memory_gib": props.total_memory / 1024**3,
+                                     "compute_capability": list(torch.cuda.get_device_capability(index))})
+        selected = resolve_device(device)
+        probe = torch.ones((4, 4), device=selected)
+        assert torch.isfinite(probe @ probe).all().item()
+        if selected.type == "cuda":
+            torch.cuda.synchronize(selected)
+        info["device"] = str(selected)
+        info["checks"]["device_compute"] = "passed"
+        device_ready = True
+    except Exception as exc:
+        info["checks"]["device_compute"] = str(exc)
     for package in ["torch", "transformers", "numpy", "scipy", "scikit-learn", "matplotlib", "gymnasium", "einops", "Pillow", "joblib", "h5py", "hdf5plugin", "zstandard"]:
         try:
             info["packages"][package] = importlib.metadata.version(package)
@@ -34,7 +52,9 @@ def doctor(output=None):
         info["checks"]["official_environment"] = str(exc)
     try:
         from .model import FrozenLeWM
-        model = FrozenLeWM()
+        if not device_ready:
+            raise RuntimeError("Skipped model check: requested device is unavailable or failed its compute check")
+        model = FrozenLeWM(device=selected)
         assert all(not p.requires_grad for p in model.model.parameters()) and not model.model.training
         info["checks"]["official_checkpoint"] = "passed"
         info["model"] = model.metadata
@@ -64,6 +84,9 @@ def freeze_protocol(protocol_path, pilot_path, output):
 
 
 def run(protocol_path, output, phase, device, batch_size):
+    # Fail before stimulus generation if an explicitly requested GPU is unavailable.
+    RuntimeConfig(device=str(device), batch_size=batch_size)
+    device = resolve_device(device)
     from .stimuli import generate_dataset
     from .features import extract_features, load_features
     from .analysis import analyze, pilot_summary
@@ -89,7 +112,8 @@ def run(protocol_path, output, phase, device, batch_size):
     else:
         manifest = generate_dataset(protocol, dataset, phase)
     features = output / "features.npz"
-    if features.exists():
+    features_reused = features.exists()
+    if features_reused:
         _, metadata = load_features(features)
         if metadata["dataset_manifest_sha256"] != file_hash(dataset / "manifest.json"):
             raise ValueError("Existing features belong to another dataset manifest")
@@ -98,6 +122,7 @@ def run(protocol_path, output, phase, device, batch_size):
                 raise ValueError(f"Stimulus changed after feature extraction: {name}")
     else:
         extract_features(dataset, features, device, batch_size)
+    feature_metadata = read_json(features.with_suffix(".json"))
     analysis = output / "analysis"
     if phase == "pilot":
         result = pilot_summary(features, dataset, analysis)
@@ -110,6 +135,8 @@ def run(protocol_path, output, phase, device, batch_size):
         condition_figure(dataset, analysis / "conditions.png")
     write_json(output / "run_status.json", {"phase": phase, "status": "completed", "protocol": protocol.to_dict(),
                "n_trajectories": len(manifest["records"]), "n_clips": protocol.n_versions * len(manifest["records"]),
+               "execution": inference_metadata(device, batch_size), "features_reused": features_reused,
+               "feature_inference": feature_metadata.get("inference"),
                "metrics": str(analysis / ("pilot_summary.json" if phase == "pilot" else "metrics.json"))})
     print(f"Completed {phase}: {output.resolve()}", flush=True)
     return result
@@ -117,10 +144,12 @@ def run(protocol_path, output, phase, device, batch_size):
 
 def main():
     parser = argparse.ArgumentParser(description="Frozen LeWM motion anomaly: encoding, information and decoding analyses")
-    parser.add_argument("--threads", type=int, default=2, help="CPU threads (small values also speed up TwoRoom rendering)")
+    parser.add_argument("--threads", type=int, help="CPU threads (overrides runtime JSON; default 2)")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("doctor", help="Check official environment, strict checkpoint loading, normalization and packages")
     p.add_argument("--output", type=Path)
+    p.add_argument("--runtime-config", type=Path)
+    p.add_argument("--device", help="cpu, cuda, cuda:N or auto (overrides runtime JSON)")
     p = sub.add_parser("generate")
     p.add_argument("--protocol", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
@@ -128,8 +157,9 @@ def main():
     p = sub.add_parser("extract")
     p.add_argument("--dataset", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
-    p.add_argument("--device", default="cpu")
-    p.add_argument("--batch-size", type=int, default=8)
+    p.add_argument("--runtime-config", type=Path)
+    p.add_argument("--device", help="cpu, cuda, cuda:N or auto (overrides runtime JSON)")
+    p.add_argument("--batch-size", type=int, help="Images per encoder batch (overrides runtime JSON; default 8)")
     p = sub.add_parser("analyze")
     p.add_argument("--features", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
@@ -145,18 +175,20 @@ def main():
     p.add_argument("--phase", choices=["smoke", "pilot", "formal"], required=True)
     p.add_argument("--protocol", type=Path)
     p.add_argument("--output", type=Path, required=True)
-    p.add_argument("--device", default="cpu")
-    p.add_argument("--batch-size", type=int, default=8)
+    p.add_argument("--runtime-config", type=Path)
+    p.add_argument("--device", help="cpu, cuda, cuda:N or auto (overrides runtime JSON)")
+    p.add_argument("--batch-size", type=int, help="Images per encoder batch (overrides runtime JSON; default 8)")
     args = parser.parse_args()
-    if args.threads < 1:
-        parser.error("threads must be positive")
-    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
-    torch.backends.cudnn.benchmark = False
-    torch.set_num_threads(args.threads)
-    torch.manual_seed(20261207)
-    torch.use_deterministic_algorithms(True)
+    try:
+        runtime = RuntimeConfig.load(getattr(args, "runtime_config", None), device=getattr(args, "device", None),
+                                     batch_size=getattr(args, "batch_size", None), threads=args.threads)
+        configure_runtime(runtime)
+        if args.command in ("run", "extract"):
+            resolve_device(runtime.device)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
     if args.command == "doctor":
-        return 0 if doctor(args.output) else 1
+        return 0 if doctor(args.output, runtime.device) else 1
     if args.command == "generate":
         from .stimuli import generate_dataset
         if args.phase == "formal":
@@ -164,7 +196,7 @@ def main():
         generate_dataset(Protocol.load(args.protocol), args.output, args.phase)
     elif args.command == "extract":
         from .features import extract_features
-        extract_features(args.dataset, args.output, args.device, args.batch_size)
+        extract_features(args.dataset, args.output, runtime.device, runtime.batch_size)
     elif args.command == "analyze":
         from .analysis import analyze
         analyze(args.features, args.output)
@@ -174,5 +206,5 @@ def main():
     elif args.command == "freeze-protocol":
         freeze_protocol(args.protocol, args.pilot_summary, args.output)
     elif args.command == "run":
-        run(args.protocol or ROOT / f"configs/{args.phase}.json", args.output, args.phase, args.device, args.batch_size)
+        run(args.protocol or ROOT / f"configs/{args.phase}.json", args.output, args.phase, runtime.device, runtime.batch_size)
     return 0

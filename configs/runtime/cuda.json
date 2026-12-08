@@ -1,0 +1,5 @@
+{
+  "device": "cuda:0",
+  "batch_size": 16,
+  "threads": 2
+}

@@ -9,6 +9,9 @@ from .common import Protocol, file_hash, read_json, write_json
 
 def extract_features(dataset, output, device="cpu", batch_size=8):
     from .model import FrozenLeWM
+    from .runtime import RuntimeConfig, inference_metadata, resolve_device
+    RuntimeConfig(device=str(device), batch_size=batch_size)
+    device = resolve_device(device)
     dataset, output = Path(dataset), Path(output)
     manifest = read_json(dataset / "manifest.json")
     protocol = Protocol(**manifest["protocol"])
@@ -41,7 +44,8 @@ def extract_features(dataset, output, device="cpu", batch_size=8):
     np.savez_compressed(output, **arrays)
     write_json(output.with_suffix(".json"), {"phase": manifest["phase"], "protocol": protocol.to_dict(),
                "dataset_manifest_sha256": file_hash(dataset / "manifest.json"), "sample_sha256": sample_hashes,
-               "model": model.metadata, "feature_sha256": file_hash(output)})
+               "model": model.metadata, "inference": inference_metadata(device, batch_size),
+               "feature_sha256": file_hash(output)})
     return arrays
 
 

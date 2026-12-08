@@ -6,6 +6,8 @@
 
 `requirements.txt` 固定本项目的直接依赖版本，供 Windows/Linux 的 Python 3.10 环境安装。它不是完整的传递依赖锁文件；实验运行时请同时记录 `pip freeze`、代码 commit 和配置。macOS 安装路径已列出，但尚未加入 CI 验证矩阵。
 
+Windows/Linux 请选择 `requirements-cpu.txt` 或 `requirements-cuda121.txt`，它们包含公共清单并固定对应 PyTorch 构建标签。这样已有 CPU 安装也不会被误认为满足 CUDA 安装请求。运行设备配置见 `configs/runtime/`；它与 `configs/formal.json` 等科学实验参数独立。
+
 | 依赖组 | 用途 |
 |---|---|
 | `torch`、`torchvision`、`transformers`、`einops` | LeWM、ViT 编码、动作条件预测；官方 TwoRoom 的依赖链也会导入 torchvision |
@@ -21,8 +23,7 @@
 创建虚拟环境后，先从 PyTorch 官方 CPU 索引安装成对版本，再安装其余依赖：
 
 ```bash
-python -m pip install torch==2.3.0 torchvision==0.18.0 --index-url https://download.pytorch.org/whl/cpu
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-cpu.txt
 python -m pip check
 ```
 
@@ -33,12 +34,13 @@ python -m pip check
 在新虚拟环境中将 CPU 安装命令替换为：
 
 ```bash
-python -m pip install torch==2.3.0 torchvision==0.18.0 --index-url https://download.pytorch.org/whl/cu121
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-cuda121.txt
 python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 ```
 
 该命令选择 CUDA 12.1 wheel，需要兼容的 NVIDIA 驱动；其他支持的组合以 [PyTorch 2.3.0 官方说明](https://pytorch.org/get-started/previous-versions/#v230) 为准。本项目不使用 torchaudio。推理命令增加 `--device cuda`，例如 `python run.py run --phase smoke --output outputs/smoke-gpu --device cuda`。
+
+推荐使用 `python run.py doctor --runtime-config configs/runtime/cuda.json --output outputs/gpu_environment.json` 检查设备；报告会记录 PyTorch CUDA 运行时、可见 GPU、显存、计算能力和实际张量运算。完整流程见 [GPU.md](GPU.md)。
 
 ### macOS
 
@@ -51,10 +53,12 @@ python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 powershell -ExecutionPolicy Bypass -File scripts/setup.ps1 -Python python
 
 # NVIDIA CUDA 12.1 wheel
-powershell -ExecutionPolicy Bypass -File scripts/setup.ps1 -Python python -TorchIndexUrl https://download.pytorch.org/whl/cu121
+powershell -ExecutionPolicy Bypass -File scripts/setup.ps1 -Python python -Accelerator cuda121
 ```
 
 `-DownloadAssets` 同时获取权重；再加 `-WithTrainingData` 获取完整训练归档。后者须与 `-DownloadAssets` 一起使用。
+
+原有官方 `-TorchIndexUrl .../cpu`／`.../cu121` 参数继续兼容，但不与 `-Accelerator` 同时使用。`-ReuseInstalledPackages` 不与 `-Accelerator cuda121` 同时使用；GPU 环境采用独立安装，避免依赖父环境中的 CPU wheel。
 
 `-ReuseInstalledPackages` 是复用已有 Python 环境的可选模式：创建带 `--system-site-packages` 的 `.venv`，并仅补装三个归档读取包，不强制重装已有科学计算包。它要求父环境已经具备其他依赖，不能替代标准的独立安装。原开发机采用此模式，`.venv` 因此不可搬到其他电脑。复用的大环境可能包含与本项目无关的软件包冲突，推荐使用独立环境。
 

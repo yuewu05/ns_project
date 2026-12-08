@@ -20,21 +20,18 @@ Windows PowerShell：
 ```powershell
 py -3.10 -m venv .venv
 .venv/Scripts/python.exe -m pip install --upgrade pip
-.venv/Scripts/python.exe -m pip install torch==2.3.0 torchvision==0.18.0 --index-url https://download.pytorch.org/whl/cpu
-.venv/Scripts/python.exe -m pip install -r requirements.txt
+.venv/Scripts/python.exe -m pip install -r requirements-cpu.txt
 .venv/Scripts/python.exe scripts/fetch_assets.py --sources-only
 .venv/Scripts/python.exe -m unittest discover -s tests -v
 ```
 
-Linux / macOS：
+Linux：
 
 ```bash
 python3.10 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-# Linux CPU；macOS 将此行末尾的 --index-url 及其 URL 去掉
-python -m pip install torch==2.3.0 torchvision==0.18.0 --index-url https://download.pytorch.org/whl/cpu
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-cpu.txt
 python scripts/fetch_assets.py --sources-only
 python -m unittest discover -s tests -v
 ```
@@ -42,6 +39,25 @@ python -m unittest discover -s tests -v
 `--sources-only` 只获取两个固定版本的上游源码，不下载模型和训练数据。没有权重或动作统计量时，真实模型集成测试会明确跳过；协议、配对、数据泄漏防护、统计及图表导出测试仍可执行。GitHub Actions 在 Windows 和 Linux 上执行这组开发检查，**不代表完整实验验证**。
 
 Windows 也可使用 `powershell -ExecutionPolicy Bypass -File scripts/setup.ps1 -Python python` 完成环境和源码安装；传入的 Python 须为 3.10。脚本默认安装 CPU 版 PyTorch。详细参数、GPU、网络及复用已有环境的说明见 [DEPENDENCIES.md](docs/DEPENDENCIES.md)。
+
+macOS 使用 `requirements.txt` 安装原生 PyTorch wheel，并使用 CPU；不使用带 `+cpu`／`+cu121` 标签的 Windows/Linux 依赖清单。
+
+## 使用 NVIDIA GPU
+
+GPU 用于冻结 LeWM 的特征提取。刺激渲染、NumPy/scikit-learn 信息分析与 bootstrap 仍使用 CPU。运行设置与实验方案分别保存，`configs/runtime/cuda.json` 默认选择 `cuda:0`、每批编码 16 张图像、2 个 CPU 线程。
+
+```powershell
+# 已创建 Python 3.10 虚拟环境时，安装明确的 CUDA 12.1 构建
+.venv/Scripts/python.exe -m pip install -r requirements-cuda121.txt
+.venv/Scripts/python.exe scripts/fetch_assets.py --sources-only
+.venv/Scripts/python.exe run.py doctor --runtime-config configs/runtime/cuda.json --output outputs/gpu_environment.json
+# 完整模型资产准备好后
+.venv/Scripts/python.exe run.py run --phase smoke --runtime-config configs/runtime/cuda.json --output outputs/smoke_gpu
+```
+
+Windows 一键安装可使用 `scripts/setup.ps1 -Python python -Accelerator cuda121`。Linux 使用 `.venv/bin/python` 替换上述 Python 路径。CUDA 请求不可用时会明确报错；不会自动切到 CPU。`--device cuda:1`、`--batch-size 8` 可覆盖运行配置。
+
+完整的预实验／正式实验、多 GPU 设备选择、显存调整、已有 CPU 环境切换，以及 CPU/GPU 数值差异说明见 [GPU 使用指南](docs/GPU.md)。原开发机没有可用 CUDA GPU，尚未完成真实 CUDA 推理验证。
 
 ## 运行实验
 
@@ -91,6 +107,7 @@ git push -u origin feat/your-change
 ## 文档
 
 - [依赖、CPU/GPU 安装与数据准备](docs/DEPENDENCIES.md)
+- [GPU 配置、完整运行流程与排错](docs/GPU.md)
 - [实验运行、分析方法与上游引用](docs/EXPERIMENT.md)
 - [协作与提交约定](CONTRIBUTING.md)
 - [原开发机的实现与验证记录](docs/IMPLEMENTATION_STATUS.md)

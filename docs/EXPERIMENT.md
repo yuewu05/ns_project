@@ -14,6 +14,8 @@ Run commands from the repository root after following [dependency setup](DEPENDE
 
 ## 运行
 
+GPU 提取可在 `run` 或 `extract` 命令中加入 `--runtime-config configs/runtime/cuda.json`，设备与批量不放入科学实验方案。完整流程与缓存复用说明见 [GPU 使用指南](GPU.md)。
+
 先执行单元测试和小样本端到端检查：
 
 ```powershell

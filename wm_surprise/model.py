@@ -6,10 +6,12 @@ from torch import nn
 from transformers import ViTConfig, ViTModel
 
 from .common import ROOT, file_hash, load_module, read_json
+from .runtime import resolve_device
 
 
 class FrozenLeWM:
     def __init__(self, checkpoint_dir=None, action_stats=None, device="cpu"):
+        self.device = resolve_device(device)
         checkpoint_dir = checkpoint_dir or ROOT / "assets" / "lewm-tworooms"
         from pathlib import Path
         checkpoint_dir = Path(checkpoint_dir)
@@ -30,7 +32,6 @@ class FrozenLeWM:
                                projector=make_mlp("projector"), pred_proj=make_mlp("pred_proj"))
         # The Hub mirror is a state_dict. Never deserialize an object checkpoint.
         self.model.load_state_dict(torch.load(checkpoint_dir / "weights.pt", map_location="cpu", weights_only=True), strict=True)
-        self.device = torch.device(device)
         self.model.to(self.device).eval().requires_grad_(False)
         stats_path = Path(action_stats or ROOT / "assets" / "action_stats.json")
         if not stats_path.exists():

@@ -4,13 +4,29 @@ param(
     [switch]$DownloadAssets,
     [switch]$WithTrainingData,
     [switch]$NoProxy,
-    [string]$TorchIndexUrl = "https://download.pytorch.org/whl/cpu",
+    [ValidateSet('cpu', 'cuda121')]
+    [string]$Accelerator = 'cpu',
+    [string]$TorchIndexUrl = '',
     [string]$Endpoint = "https://huggingface.co"
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Push-Location -LiteralPath $projectRoot
 try {
+    if ($TorchIndexUrl) {
+        if ($PSBoundParameters.ContainsKey('Accelerator')) { throw 'Choose -Accelerator or -TorchIndexUrl, not both' }
+        switch ($TorchIndexUrl.TrimEnd('/')) {
+            'https://download.pytorch.org/whl/cpu' { $Accelerator = 'cpu' }
+            'https://download.pytorch.org/whl/cu121' { $Accelerator = 'cuda121' }
+            default { throw 'Supported TorchIndexUrl values are the official cpu and cu121 indexes' }
+        }
+    }
+    if ($ReuseInstalledPackages -and $Accelerator -ne 'cpu') {
+        throw 'CUDA installation requires the isolated install mode; omit -ReuseInstalledPackages'
+    }
+    if ($WithTrainingData -and -not $DownloadAssets) {
+        throw '-WithTrainingData requires -DownloadAssets'
+    }
     if (-not (Test-Path -LiteralPath '.venv/Scripts/python.exe')) {
         if ($ReuseInstalledPackages) { & $Python -m venv --system-site-packages .venv }
         else { & $Python -m venv .venv }
@@ -20,14 +36,10 @@ try {
         # Add missing archive readers locally; do not modify the parent Conda environment.
         & .venv/Scripts/python.exe -m pip install h5py==3.12.1 hdf5plugin==5.0.0 zstandard==0.23.0
     } else {
-        & .venv/Scripts/python.exe -m pip install torch==2.3.0 torchvision==0.18.0 --index-url $TorchIndexUrl
-        if ($LASTEXITCODE -ne 0) { throw 'PyTorch installation failed' }
-        & .venv/Scripts/python.exe -m pip install -r requirements.txt
+        $requirementsFile = if ($Accelerator -eq 'cuda121') { 'requirements-cuda121.txt' } else { 'requirements-cpu.txt' }
+        & .venv/Scripts/python.exe -m pip install -r $requirementsFile
     }
     if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
-    if ($WithTrainingData -and -not $DownloadAssets) {
-        throw '-WithTrainingData requires -DownloadAssets'
-    }
     if ($DownloadAssets) {
         $fetchArgs = @('scripts/fetch_assets.py', '--endpoint', $Endpoint)
         if ($NoProxy) { $fetchArgs += '--no-proxy' }
