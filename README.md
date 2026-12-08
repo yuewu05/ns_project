@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/yuewu05/ns_project/actions/workflows/tests.yml/badge.svg)](https://github.com/yuewu05/ns_project/actions/workflows/tests.yml)
 
-本项目根据 [研究提案](docs/世界模型异常检测研究提案_精简版.docx)，使用冻结的预训练 LeWM，在官方 TwoRoom 环境中比较运动异常与颜色变化对预测误差的影响。实现四条件配对刺激、误差总分与逻辑回归读出、像素差基线、轨迹分组评估及图表导出。
+本项目根据 [研究提案](docs/世界模型异常检测研究提案.docx)，使用冻结的预训练 LeWM，在官方 TwoRoom 环境中比较运动异常与颜色变化对预测误差的影响。实现四条件配对刺激、误差总分与逻辑回归读出、像素差基线、轨迹分组评估及图表导出。
 
 仓库：<https://github.com/yuewu05/ns_project>。以下命令均从克隆后的仓库根目录执行；原电脑上的目录名 `project` 不影响使用。
 
