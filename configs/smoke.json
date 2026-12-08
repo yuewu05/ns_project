@@ -1,6 +1,9 @@
 {
   "trajectories": 10,
-  "bootstrap_samples": 100,
+  "bootstrap_samples": 50,
   "pca_components": [null, 8],
-  "logistic_c": [0.1, 1.0]
+  "logistic_c": [0.1, 1.0],
+  "fisher_pca_components": [2, 4],
+  "mi_shuffles": 50,
+  "unit_permutations": 200
 }

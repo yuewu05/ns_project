@@ -53,7 +53,7 @@ def freeze_protocol(protocol_path, pilot_path, output):
     if pilot["phase"] != "pilot" or pilot["n_trajectories"] < 30:
         raise ValueError("Freeze requires at least 30 independent pilot trajectories")
     pilot_protocol = pilot["features"]["protocol"]
-    for field in ["frames", "frame_skip", "history", "event_frame", "jump_pixels", "color_permutation"]:
+    for field in ["frames", "frame_skip", "history", "event_frame", "jump_magnitudes", "color_permutation"]:
         if json.dumps(protocol.to_dict()[field]) != json.dumps(pilot_protocol[field]):
             raise ValueError(f"Formal {field} differs from the pilot; rerun the pilot before freezing")
     if Path(output).exists():
@@ -109,14 +109,14 @@ def run(protocol_path, output, phase, device, batch_size):
         result = analyze(features, analysis)
         condition_figure(dataset, analysis / "conditions.png")
     write_json(output / "run_status.json", {"phase": phase, "status": "completed", "protocol": protocol.to_dict(),
-               "n_trajectories": len(manifest["records"]), "n_clips": 4 * len(manifest["records"]),
+               "n_trajectories": len(manifest["records"]), "n_clips": protocol.n_versions * len(manifest["records"]),
                "metrics": str(analysis / ("pilot_summary.json" if phase == "pilot" else "metrics.json"))})
     print(f"Completed {phase}: {output.resolve()}", flush=True)
     return result
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Frozen LeWM motion-anomaly encoding/decoding experiment")
+    parser = argparse.ArgumentParser(description="Frozen LeWM motion anomaly: encoding, information and decoding analyses")
     parser.add_argument("--threads", type=int, default=2, help="CPU threads (small values also speed up TwoRoom rendering)")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("doctor", help="Check official environment, strict checkpoint loading, normalization and packages")

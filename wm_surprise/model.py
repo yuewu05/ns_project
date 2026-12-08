@@ -58,7 +58,7 @@ class FrozenLeWM:
 
     @torch.inference_mode()
     def extract(self, pixels, actions, event_frame, encode_batch_size=8):
-        """pixels: 4,T,H,W,C; actions: T-1,10, blocks leaving observation T."""
+        """pixels: V,T,H,W,C (all versions of one base trajectory); actions: T-1,10, block k leaves observation k."""
         n, t = pixels.shape[:2]
         pixels = np.ascontiguousarray(pixels)
         flat = torch.from_numpy(pixels).permute(0, 1, 4, 2, 3).reshape(n * t, 3, 224, 224)
@@ -82,5 +82,6 @@ class FrozenLeWM:
         b = pixels[:, event_frame - 1].astype(np.float32) / 255
         return {"actual": actual.cpu().numpy(), "predicted": predicted.cpu().numpy(),
                 "error_timecourse": error.cpu().numpy(), "error": event_error.cpu().numpy(),
+                "raw_mse_timecourse": error.square().mean(-1).cpu().numpy(),
                 "raw_mse": event_error.square().mean(-1).cpu().numpy(),
                 "pixel_difference": np.mean((a - b)**2, axis=(1, 2, 3))}

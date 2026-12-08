@@ -1,39 +1,40 @@
 from __future__ import annotations
 
 from pathlib import Path
+
 import numpy as np
 
-from .common import CONDITIONS, Protocol, file_hash, read_json, write_json
-from .model import FrozenLeWM
+from .common import Protocol, file_hash, read_json, write_json
 
 
 def extract_features(dataset, output, device="cpu", batch_size=8):
+    from .model import FrozenLeWM
     dataset, output = Path(dataset), Path(output)
     manifest = read_json(dataset / "manifest.json")
     protocol = Protocol(**manifest["protocol"])
     if output.exists():
         raise FileExistsError(f"Feature cache already exists: {output}")
     model = FrozenLeWM(device=device)
-    parts = {}
-    ids, conditions, splits, labels, colors = [], [], [], [], []
+    parts, meta = {}, {k: [] for k in ("trajectory_id", "split", "magnitude", "color")}
     sample_hashes = {}
     for i, record in enumerate(manifest["records"]):
         path = dataset / record["file"]
         sample_hashes[record["file"]] = file_hash(path)
         with np.load(path, allow_pickle=False) as clip:
             result = model.extract(clip["pixels"], clip["actions"], protocol.event_frame, batch_size)
+            magnitude, color = clip["magnitude"], clip["color"]
         for key, values in result.items():
             parts.setdefault(key, []).append(values)
-        ids.extend([record["trajectory_id"]] * 4)
-        conditions.extend(CONDITIONS)
-        splits.extend([record["split"]] * 4)
-        labels.extend([0, 1, 0, 1])
-        colors.extend([0, 0, 1, 1])
+        meta["trajectory_id"] += [record["trajectory_id"]] * len(magnitude)
+        meta["split"] += [record["split"]] * len(magnitude)
+        meta["magnitude"] += magnitude.tolist()
+        meta["color"] += color.tolist()
         if (i + 1) % 5 == 0 or i == 0:
-            print(f"Encoded {i + 1}/{len(manifest['records'])} trajectories", flush=True)
+            print(f"Encoded {i + 1}/{len(manifest['records'])} base trajectories", flush=True)
     arrays = {k: np.concatenate(v, axis=0) for k, v in parts.items()}
-    arrays.update(trajectory_id=np.array(ids), condition=np.array(conditions), split=np.array(splits),
-                  label=np.array(labels), color=np.array(colors))
+    arrays.update(trajectory_id=np.array(meta["trajectory_id"]), split=np.array(meta["split"]),
+                  magnitude=np.array(meta["magnitude"], dtype=np.float32), color=np.array(meta["color"], dtype=np.int8))
+    arrays["label"] = (arrays["magnitude"] > 0).astype(np.int8)
     if any(not np.all(np.isfinite(v)) for v in arrays.values() if v.dtype.kind in "fi"):
         raise ValueError("Nonfinite latent features")
     output.parent.mkdir(parents=True, exist_ok=True)

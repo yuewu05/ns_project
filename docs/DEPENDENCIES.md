@@ -9,7 +9,7 @@
 | 依赖组 | 用途 |
 |---|---|
 | `torch`、`torchvision`、`transformers`、`einops` | LeWM、ViT 编码、动作条件预测；官方 TwoRoom 的依赖链也会导入 torchvision |
-| `numpy`、`scipy`、`scikit-learn`、`joblib` | 数值计算、标准化、PCA、逻辑回归与读出器保存 |
+| `numpy`、`scipy`、`scikit-learn`、`joblib` | 数值计算、信息量与 Weibull 拟合、标准化、PCA、逻辑回归与读出器保存 |
 | `gymnasium` | 官方 TwoRoom 环境接口与空间定义 |
 | `matplotlib`、`Pillow` | 图表、图像与导出 |
 | `h5py`、`hdf5plugin`、`zstandard` | 读取官方训练 HDF5 及其压缩归档，恢复动作统计量 |

@@ -31,3 +31,5 @@ vendor/
 Thumbs.db
 ~$*
 *.swp
+
+tmp/

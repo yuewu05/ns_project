@@ -4,11 +4,27 @@ from dataclasses import asdict, dataclass, fields
 import hashlib
 import importlib.util
 import json
+import math
 from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-CONDITIONS = ("A", "B", "C", "D")
+COLORS = ("original", "recolored")
+
+
+def _json_safe(obj):
+    """NaN/inf become null so that small or degenerate runs can still be written as strict JSON."""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    if hasattr(obj, "tolist"):
+        return _json_safe(obj.tolist())
+    if hasattr(obj, "item") and not isinstance(obj, (str, bytes)):
+        return _json_safe(obj.item())
+    return obj
 
 
 def read_json(path):
@@ -18,7 +34,7 @@ def read_json(path):
 def write_json(path, obj):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+    path.write_text(json.dumps(_json_safe(obj), ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
 
 
 def file_hash(path):
@@ -50,17 +66,23 @@ def load_module(name, path):
 class Protocol:
     seed: int = 20261207
     trajectories: int = 300
-    frames: int = 6
+    frames: int = 9
     frame_skip: int = 5
     history: int = 3
-    event_frame: int = 3
-    jump_pixels: float = 64.0
+    event_frame: int = 5
+    # Distance (pixels) between the action-determined position and the jumped position; 0 = normal.
+    jump_magnitudes: tuple = (0.0, 8.0, 16.0, 32.0, 64.0)
     color_permutation: tuple = (1, 2, 0)
     train_fraction: float = 0.6
     validation_fraction: float = 0.2
     target_fpr: float = 0.1
     logistic_c: tuple = (0.01, 0.1, 1.0, 10.0)
     pca_components: tuple = (None, 16, 32)
+    fisher_pca_components: tuple = (8, 16, 32)
+    mi_bins: int = 8
+    mi_shuffles: int = 200
+    unit_permutations: int = 1000
+    fdr_q: float = 0.05
     bootstrap_samples: int = 2000
     example_units: int = 8
 
@@ -69,20 +91,38 @@ class Protocol:
             raise ValueError("Need >=10 base trajectories and frames > event_frame")
         if self.history != 3 or self.frame_skip != 5 or self.event_frame < self.history:
             raise ValueError("Official TwoRoom checkpoint requires history=3, frame_skip=5, event_frame>=3")
+        magnitudes = [float(m) for m in self.jump_magnitudes]
+        if (len(magnitudes) < 3 or magnitudes[0] != 0 or any(b <= a for a, b in zip(magnitudes, magnitudes[1:]))
+                or not all(math.isfinite(m) for m in magnitudes)):
+            raise ValueError("jump_magnitudes must start at 0, increase strictly and contain >=2 nonzero levels")
         if not (0 < self.train_fraction < 1 and 0 < self.validation_fraction < 1 and self.train_fraction + self.validation_fraction < 1):
             raise ValueError("Invalid split fractions")
         if not 0 < self.target_fpr < 1 or self.bootstrap_samples < 1:
             raise ValueError("Invalid target FPR/bootstrap count")
         if sorted(self.color_permutation) != [0, 1, 2] or tuple(self.color_permutation) == (0, 1, 2):
             raise ValueError("Specify a nonidentity RGB permutation")
-        if self.jump_pixels <= 5 * (2**0.5) * self.frame_skip:
-            raise ValueError("Jump must exceed the maximum normal block displacement")
         if not self.logistic_c or any(c <= 0 for c in self.logistic_c):
             raise ValueError("logistic_c must contain positive regularization strengths")
         if not self.pca_components or any(k is not None and (not isinstance(k, int) or k < 1) for k in self.pca_components):
-            raise ValueError("Invalid PCA candidates")
+            raise ValueError("Invalid decoder PCA candidates")
+        if not self.fisher_pca_components or any(not isinstance(k, int) or k < 1 for k in self.fisher_pca_components):
+            raise ValueError("Invalid Fisher-information PCA candidates")
+        if self.mi_bins < 2 or self.mi_shuffles < 1 or self.unit_permutations < 1 or not 0 < self.fdr_q < 1:
+            raise ValueError("Invalid information/permutation settings")
         if not isinstance(self.example_units, int) or self.example_units < 1:
             raise ValueError("example_units must be a positive integer")
+
+    @property
+    def magnitudes(self):
+        return tuple(float(m) for m in self.jump_magnitudes)
+
+    @property
+    def n_versions(self):
+        return 2 * len(self.jump_magnitudes)
+
+    def versions(self):
+        """Version order inside every trajectory file: color-major, then increasing magnitude."""
+        return [(color, magnitude) for color in range(2) for magnitude in self.magnitudes]
 
     @classmethod
     def load(cls, path):

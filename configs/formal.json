@@ -1,10 +1,10 @@
 {
   "trajectories": 300,
-  "frames": 6,
+  "frames": 9,
   "frame_skip": 5,
   "history": 3,
-  "event_frame": 3,
-  "jump_pixels": 64.0,
+  "event_frame": 5,
+  "jump_magnitudes": [0.0, 8.0, 16.0, 32.0, 64.0],
   "color_permutation": [1, 2, 0],
   "seed": 20261207,
   "train_fraction": 0.6,
@@ -12,6 +12,11 @@
   "target_fpr": 0.1,
   "logistic_c": [0.01, 0.1, 1.0, 10.0],
   "pca_components": [null, 16, 32],
+  "fisher_pca_components": [8, 16, 32],
+  "mi_bins": 8,
+  "mi_shuffles": 200,
+  "unit_permutations": 1000,
+  "fdr_q": 0.05,
   "bootstrap_samples": 2000,
   "example_units": 8
 }

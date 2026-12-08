@@ -2,22 +2,32 @@
 
 Run commands from the repository root after following [dependency setup](DEPENDENCIES.md). On Linux/macOS replace `.venv/Scripts/python.exe` with `.venv/bin/python`.
 
+## 设计概要
+
+冻结 LeWM 的 192 维预测误差 `e = z_actual − z_predicted` 被视为一群“人工神经元”。每条基础轨迹生成 10 个配对版本：跳跃强度 m ∈ {0, 8, 16, 32, 64} px × 颜色 {原色, RGB 通道置换 `[1,2,0]`}。m = 0 为正常片段；其余版本在第 5 个观测帧对应的微步，把智能体从动作决定的位置沿同一方向移动 m 像素，然后继续执行原动作序列。四种读出共享同一批片段：误差总分 `mean(e²)`、误差向量的群体解码器、相邻帧像素差、训练集选出的最佳单个单元。
+
+| 阶段 | 基础轨迹 | 片段 | 用途 |
+|---|---|---|---|
+| smoke | 10 | 100 | 检查流程，指标无解释意义 |
+| pilot | 30 | 300 | 描述性校准跳跃强度，不进入正式数据 |
+| formal | 300 | 3000 | 按基础轨迹 180/60/60 划分训练／验证／测试 |
+
 ## 运行
 
-先执行关键约束测试和小样本端到端检查（10 条轨迹、40 个片段；指标仅验证流程）：
+先执行单元测试和小样本端到端检查：
 
 ```powershell
 .venv/Scripts/python.exe -m unittest discover -s tests -v
 .venv/Scripts/python.exe run.py run --phase smoke --output outputs/smoke
 ```
 
-然后执行 30 条独立轨迹的预实验（120 个片段），检查刺激与分布：
+然后执行预实验，查看各强度下误差总分与像素差的 AUC（`pilot_summary.json`、`pilot_auc.png`）：
 
 ```powershell
 .venv/Scripts/python.exe run.py run --phase pilot --output outputs/pilot
 ```
 
-预实验不划入正式 train/validation/test，不报告其为独立测试结果。用预实验决定跳跃强度、颜色方式、分析时刻。如修改这些配置，应重新跑预实验。确认配置后，保存其预实验依据并固定正式方案：
+预实验只用于确认强度梯度覆盖“接近机会水平”到“接近饱和”。如修改强度、颜色变换或事件时刻，重新跑预实验。确认后固定正式方案并运行：
 
 ```powershell
 .venv/Scripts/python.exe run.py freeze-protocol `
@@ -28,46 +38,47 @@ Run commands from the repository root after following [dependency setup](DEPENDE
   --protocol configs/frozen.json --output outputs/formal
 ```
 
-正式默认 300 条基础轨迹、1200 个片段，180/60/60 条轨迹分别进入训练／验证／测试集。世界模型始终冻结，逻辑回归是唯一训练的预测模型。一次正式推理需要处理 7200 幅图像，CPU 用时取决于机器。参数 `--batch-size` 控制编码批大小；`--threads` 写在子命令前，默认 2，避免小型渲染操作的线程开销。
+一次正式推理编码 27000 幅图像（3000 片段 × 9 帧），CPU 用时取决于机器。`--batch-size` 控制编码批大小；`--threads` 写在子命令前，默认 2。`run` 复用已完成且配置、数据、特征哈希一致的阶段；更换方案使用新的输出目录。也可逐阶段使用 `generate`、`extract`、`analyze`、`pilot-summary`，参数见各命令 `--help`。
 
-`run` 支持完成阶段的复用，并校验数据、特征和配置是否一致；中断的未完成阶段重新执行。更换方案使用新的输出目录，不覆盖已有结果。也可以逐阶段使用 `generate`、`extract`、`analyze` 和 `pilot-summary`，具体参数见各命令 `--help`。正式数据须经 `run --phase formal` 的固定方案入口生成。
+## 刺激与模型约束
 
-## 实现与实验约束
-
-| 提案要求 | 实现 |
+| 要求 | 实现 |
 |---|---|
-| 正常／跳跃 × 原色／变色 | `wm_surprise/stimuli.py`；每条基础轨迹保存 A/B/C/D 四个版本 |
-| 状态干预后重新渲染 | 调用官方 `_set_state`，在第 15 个微步干预，随后继续执行同一动作序列 |
-| 异常超过正常可达范围 | 干预后同时检查一个微步、5 步观测间隔的位移；采样合法位置，保持在同一房间 |
-| 颜色变化不改运动 | 全片段使用同一个 RGB 通道置换 `[1,2,0]`，保持像素位置、运动、几何、动作一致 |
-| 正常时刻匹配 | 默认第 3 个观测帧作为事件／参考时刻，所有方法共享此时刻 |
-| 原始 LeWM 输入 | 224×224 RGB、ImageNet 标准化、3 帧上下文、连续 5 个动作组成一个动作块 |
+| 强度梯度 × 颜色 | `wm_surprise/stimuli.py`；每条基础轨迹 10 个版本，按颜色优先顺序保存 |
+| 状态干预后重新渲染 | 调用官方 `_set_state`，在第 `event_frame × frame_skip = 25` 个微步干预，随后继续同一动作序列 |
+| 跳跃方向 | 每条轨迹一个随机方向，对所有强度都合法且留在同一房间；只改变距离，不引入穿墙等第二类异常 |
+| 颜色控制 | 全片段统一 RGB 通道置换，不产生片段内突然变色，不改变位置、运动和动作 |
+| 原始 LeWM 输入 | 224×224 RGB、ImageNet 标准化、3 帧上下文、5 个动作组成一个动作块 |
 | 冻结模型 | 官方 state_dict 严格加载；`eval()`、`requires_grad_(False)`、`inference_mode()` |
-| 误差总分／向量读出 | `e = actual - predicted`；`mean(e²)`；标准化 + 可选 PCA + L2 逻辑回归 |
-| 避免数据泄漏 | 按基础轨迹划分，PCA/标准化/分类器只拟合训练集；C 和 PCA 维数用验证 AUC 选择 |
-| 相同目标虚报率 | 正常验证片段两种颜色混合，各方法分别校准 10% FPR；严格 `score > threshold`，平分不增加虚报 |
-| 像素差对照 | 相同观测时刻相邻两帧的 RGB 均方差，按 `[0,1]` 范围计算 |
-| 置信区间 | 2000 次基础轨迹分组 bootstrap；所有方法共用重采样，保留四版本及重复抽样次数 |
-| 单元分析 | 训练集选出 8 个投影潜在层单元，显示测试集响应均值与 SEM，保存选择依据 |
+| 单步预测 | 每个目标帧用之前 3 个真实观测及动作块做独立预测（teacher forcing），保存第 3–8 帧的误差时间进程 |
+| 像素差对照 | 事件帧与前一帧 RGB 均方差，按 `[0,1]` 范围计算 |
 
-单个观测间隔为 5 个环境微步。`actions[k]` 是从 `pixels[k]` 到 `pixels[k+1]` 的 5 个动作，预测目标帧时仅使用之前的 3 个实际观测及其离开动作块。缓存完整实际活动、预测活动、各时刻误差和事件误差。事件后曲线使用逐时刻真实上下文的单步预测，而非开环滚动预测。
+清单记录每个版本的跳跃角度、单微步与单观测间隔位移，以及是否超过正常运动可达上限。
 
-默认变色为全片段统一的通道置换：白色背景、黑色墙保持不变，红色物体变为蓝色。此变换不增加片段内突然变色事件，且像素差平方和在通道置换下不变，是一个可检验的配对控制。结论限于这一种外观变化。
+## 分析方法
 
-bootstrap 条件于已拟合的分类器和固定的验证阈值，置信区间反映测试基础轨迹的不确定性，不包含重训与阈值估计的不确定性。分数方向固定为“大于阈值判为异常”；不根据测试 AUC 反转分数方向。
+所有超参数和选择（解码器 C 与 PCA 维数、Fisher PCA 维数、最佳单元、示例单元、阈值）只用训练集和验证集决定，测试集只用于报告。
+
+1. **事件对齐响应**：误差总分及单元响应在第 3–8 帧的热图与均值 ± SEM。
+2. **调谐与选择性**：对每个单元计算与同轨迹正常片段的配对差，得到强度调谐曲线；`d′_anomaly`（最大强度 vs 正常，同颜色）与 `d′_color`（变色正常 vs 原色正常）。符号翻转置换检验，BH-FDR q = 0.05，单元分为 anomaly_selective / color_selective / mixed / unresponsive / inactive。
+3. **熵与互信息**：读出在原色正常验证片段上校准 10% FPR 阈值后二值化，计算 H(R)、H(R|S)、I(S;R) = H(R) − H(R|S)；正常片段上的颜色信息 I(C;R)。连续读出与单个单元另用 8 个等频分箱，并减去标签打乱均值作偏差校正。
+4. **线性 Fisher 信息**：相邻强度有限差分，标量读出 `J = f′²/σ²`；群体 `J = f′ᵀΣ⁻¹f′`（训练集拟合 PCA，维数按验证集选择），用 Kanitscheider 等 (2015) 的偏差校正；同一空间内忽略相关的 `J_independent`。读出效率 `η = J_S / J_population`。
+5. **信号检测**：ROC、AUC、d′；AUC(m) 拟合 Weibull 神经测量函数 `P(m) = 1 − 0.5·exp(−(m/α)^β)`，α 为阈值强度；固定阈值下各强度命中率及变色正常片段的虚报率。
+
+置信区间来自 2000 次按测试基础轨迹的分组 bootstrap，同一轨迹的 10 个版本一起重采样，各读出共用重采样。bootstrap 条件于已拟合的读出器和固定阈值。主要结果：`α_total − α_population`、`η`、误差总分在变色正常片段上的虚报率。
 
 ## 输出
 
-每个运行目录包含：
+- `stimuli/manifest.json` 与各轨迹 `.npz`：动作、微步状态、10 个版本图像、跳跃角度与位移检查、种子和划分。
+- `features.npz`、`features.json`：实际／预测潜在活动、误差及时间进程、像素差、元数据与 SHA256。
+- `analysis/metrics.json`：阈值、解码器与 Fisher 维数选择、主要结果、全部估计及 95% CI、单元分类汇总；`estimates.csv` 为同一估计的长表。
+- `analysis/scores.csv`（逐片段读出）、`unit_selectivity.csv`、`unit_analysis.npz`、`decoder_selection.json`、`fitted_models.joblib`。
+- 图（PNG + PDF）：`conditions`、`response_timecourse`、`tuning_selectivity`、`information`、`unit_information`、`fisher_information`、`unit_fisher_information`、`detection`。
+- pilot 只输出 `pilot_summary.json`、`pilot_auc` 和 `conditions`；`run_status.json` 记录完成状态。
 
-- `stimuli/manifest.json`、各轨迹 `.npz`：原始／分块动作、微步状态、四条件图像、种子和划分。
-- `features.npz`、`features.json`：潜在活动和误差、元数据、模型／动作统计／数据 SHA256。
-- `analysis/metrics.json`、`summary.csv`：整体及原色／变色 AUC、TPR、FPR、95% CI 和相对原始分数的配对 AUC 差。
-- `analysis/scores.csv`、`decoder.joblib`、`decoder_selection.json`、`selected_units.json`：逐片段分数、读出器、超参数与单元选择。
-- 四组 PNG/PDF 图：`conditions`、`unit_responses`、`score_distributions` 和 `roc_curves`、`color_detection_rates`。
-- `run_status.json`：实际完成状态。pilot 只有刺激与描述性分布及 `pilot_summary.json`。
+## 解释边界
 
-监督解码的改善只支持“误差向量含有总分未充分利用的信息”，不代表无监督物理惊奇、人类式理解或其他环境中的泛化表现。代码不重新训练 LeWM，不添加提案范围外的模型或异常类型。
+群体解码优于总分，只说明误差向量含有总分未充分利用的跳跃信息；不代表无监督的物理“惊奇”、人类式理解或其他环境中的泛化。结论限于 TwoRoom、这一种跳跃和一种颜色变换。代码不重新训练 LeWM。
 
 ## 上游与许可
 
