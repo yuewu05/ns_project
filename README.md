@@ -1,4 +1,12 @@
-# 冻结 LeWM 的运动异常检测与误差读出
+# 神经科学导论小组项目
+
+## JEPA 有多像大脑？——基于灵长类心理模拟的神经动力学比较研究
+
+新项目位于 [project_jepa/](project_jepa/README.md)。我们用 Mental-Pong 的猕猴神经记录，比较 V-JEPA 2 与 R3M + LSTM 对遮挡期脑活动的预测能力，并检验预测器在可见运动历史之外能增加多少解释力。
+
+进入 `project_jepa` 后按该目录的 [安装与运行说明](project_jepa/README.md) 操作。另见 [实验方案](project_jepa/refine-logs/EXPERIMENT_PLAN.md)、[算力预算](project_jepa/COMPUTE.md) 和 [实验进度](project_jepa/refine-logs/EXPERIMENT_TRACKER.md)。
+
+## 冻结 LeWM 的运动异常检测与误差读出
 
 [![Tests](https://github.com/yuewu05/ns_project/actions/workflows/tests.yml/badge.svg)](https://github.com/yuewu05/ns_project/actions/workflows/tests.yml)
 

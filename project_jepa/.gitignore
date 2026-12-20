@@ -1,0 +1,14 @@
+# Local data, checkpoints, feature caches and run outputs
+/data/
+/weights/
+/cache/
+/runs/
+/vendor/
+
+# Local Python environments and generated files
+.venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+.env
